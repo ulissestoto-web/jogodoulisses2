@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini Geometry Dash</title>
+  <style>
+    :root{--bg:#0f1720;--floor:#0b1220;--player:#00e6ff;--ob:#ff4655;--text:#d1d5db}
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text)}
+    .wrap{height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+    canvas{background:linear-gradient(180deg,#071020 0%, #0d1622 100%);border-radius:8px;box-shadow:0 6px 30px rgba(2,6,23,.6)}
+    .menu{display:flex;flex-direction:column;gap:12px;align-items:center}
+    .btn{background:#111827;padding:10px 18px;border-radius:6px;border:1px solid rgba(255,255,255,0.05);cursor:pointer;font-size:16px}
+    .hidden{display:none}
+    .meta{font-size:14px;opacity:.85}
+  </style>
+</head>
+<body>
+
+  <div class="wrap">
+    <!-- MENU -->
+    <div id="menu" class="menu">
+      <h2>Mini Geometry Dash</h2>
+      <p class="meta">Escolha uma fase para jogar</p>
+      <button class="btn" data-level="1">Fase 1 — Fácil</button>
+      <button class="btn" data-level="2">Fase 2 — Média</button>
+      <button class="btn" data-level="3">Fase 3 — Difícil</button>
+    </div>
+
+    <!-- GAME -->
+    <canvas id="game" width="800" height="320" class="hidden"></canvas>
+  </div>
+
+<script>
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const floorY = H - 32;
+
+  // Música
+  const music = new Audio("https://files.freemusicarchive.org/storage-freemusicarchive-org/music/ccCommunity/Kevin_MacLeod/Arcadia/Kevin_MacLeod_-_Arcadia.mp3");
+  music.loop = true;
+  music.volume = 0.4;
+
+  // Game state
+  let running = false;
+  let speed = 3.2;
+  let gravity = 0.6;
+  let spawnTimer = 0;
+  let obstacles = [];
+  let score = 0;
+  let highScore = 0;
+  let difficulty = 1; // 1,2,3
+
+  // Player
+  const player = {
+    x:80, y:0, w:28, h:28,
+    vy:0, grounded:false,
+    jumpPower:-11,
+    color:"#00e6ff"
+  };
+
+  // Difficulty settings
+  const diffConfig = {
+    1:{speedStart:3, spawnMin:70},
+    2:{speedStart:4.2, spawnMin:50},
+    3:{speedStart:5.6, spawnMin:34}
+  };
+
+  // Input
+  function jump(){
+    if(!running) return;
+    if(player.grounded){
+      player.vy = player.jumpPower;
+      player.grounded = false;
+    }
+  }
+  window.addEventListener('keydown', e=>{
+    if(e.code==="Space"){e.preventDefault(); jump();}
+    if(e.key.toLowerCase()==="r") restart();
+  });
+  canvas.addEventListener("mousedown",()=>jump());
+  canvas.addEventListener("touchstart",e=>{e.preventDefault(); jump();},{passive:false});
+
+  // Menu buttons
+  document.querySelectorAll("[data-level]").forEach(btn=>{
+    btn.onclick = ()=>{
+      difficulty = Number(btn.dataset.level);
+      startGame();
+    };
+  });
+
+  function startGame(){
+    document.getElementById("menu").classList.add("hidden");
+    canvas.classList.remove("hidden");
+    music.play();
+    resetGame();
+    running = true;
+  }
+
+  function resetGame(){
+    let cfg = diffConfig[difficulty];
+    speed = cfg.speedStart;
+    obstacles = [];
+    spawnTimer = 0;
+    score = 0;
+    player.y = floorY - player.h;
+    player.vy = 0;
+    player.grounded = true;
+    running = true;
+  }
+
+  function restart(){
+    if(score > highScore) highScore = Math.floor(score);
+    resetGame();
+  }
+
+  // Obstacles
+  function createObstacle(){
+    const type = Math.random()>0.2?"block":"spike";
+    const w = 26 + Math.random()*28;
+    const h = 28 + Math.random()*65;
+    obstacles.push({x:W+10, y:floorY-h, w, h, passed:false, type});
+  }
+
+  // Collision
+  function collides(a,b){
+    return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+  }
+
+  // Loop
+  let lastTime = 0;
+  function loop(t){
+    const dt = Math.min(34, t-lastTime);
+    lastTime = t;
+    update(dt/16.6667);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function update(delta){
+    if(!running) return;
+
+    speed += 0.0009 * delta;
+
+    spawnTimer += delta;
+    let spawnInterval = Math.max(diffConfig[difficulty].spawnMin - speed*4.5, 28);
+    if(spawnTimer > spawnInterval){
+      spawnTimer = 0;
+      createObstacle();
+    }
+
+    player.vy += gravity * delta;
+    player.y += player.vy * delta;
+
+    if(player.y + player.h >= floorY){
+      player.y = floorY - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    } else player.grounded = false;
+
+    for(let i=obstacles.length-1;i>=0;i--){
+      const o = obstacles[i];
+      o.x -= speed*delta;
+
+      if(!o.passed && o.x+o.w < player.x){
+        o.passed = true;
+        score += 10;
+      }
+      if(o.x+o.w < -30) obstacles.splice(i,1);
+
+      if(collides(player,o)){
+        running = false;
+      }
+    }
+
+    score += 0.05 * delta;
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+
+    ctx.fillStyle="#071020";
+    ctx.fillRect(0,0,W,H);
+
+    ctx.fillStyle="#0b1220";
+    ctx.fillRect(0,floorY,W,H-floorY);
+
+    // obstacles
+    for(const o of obstacles){
+      ctx.fillStyle="#ff4655";
+      if(o.type==="block"){
+        ctx.fillRect(o.x,o.y,o.w,o.h);
+      } else {
+        drawSpike(ctx,o.x,o.y+o.h,o.w,o.h);
+      }
+    }
+
+    // player
+    ctx.fillStyle=player.color;
+    ctx.fillRect(player.x,player.y,player.w,player.h);
+
+    ctx.fillStyle="#d1d5db";
+    ctx.font="18px Arial";
+    ctx.fillText("Score: "+Math.floor(score),12,26);
+    ctx.fillText("High: "+Math.floor(highScore),12,46);
+
+    if(!running){
+      ctx.fillStyle="rgba(0,0,0,0.55)";
+      ctx.fillRect(0,0,W,H);
+      ctx.fillStyle="#fff";
+      ctx.font="28px Arial";
+      ctx.textAlign="center";
+      ctx.fillText("Game Over",W/2,H/2 - 10);
+      ctx.font="16px Arial";
+      ctx.fillText("Pressione R ou clique para reiniciar",W/2,H/2 + 20);
+      ctx.textAlign="left";
+    }
+  }
+
+  function drawSpike(ctx,x,bottomY,w,h){
+    ctx.beginPath();
+    const spikes = Math.max(1,Math.round(w/14));
+    const sw = w/spikes;
+    for(let i=0;i<spikes;i++){
+      let sx = x+i*sw;
+      ctx.moveTo(sx,bottomY);
+      ctx.lineTo(sx+sw/2,bottomY-h);
+      ctx.lineTo(sx+sw,bottomY);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
